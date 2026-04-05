@@ -1,0 +1,103 @@
+{
+  "name": "lot-game",
+  "displayName": "LOT-game",
+  "description": "Nokia-style snake in the editor: eat JS, React, Vue, and more while you wait.",
+  "version": "0.1.4",
+  "publisher": "LOT-game",
+  "icon": "media/icon.png",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/danielolamilekan749-cell/lot-game-extention.git"
+  },
+  "bugs": {
+    "url": "https://github.com/danielolamilekan749-cell/lot-game-extention/issues"
+  },
+  "homepage": "https://github.com/danielolamilekan749-cell/lot-game-extention#readme",
+  "keywords": [
+    "snake",
+    "game",
+    "fun",
+    "javascript",
+    "react",
+    "vue",
+    "break",
+    "retro",
+    "nokia",
+    "LOT-game"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:bugRunner.start",
+    "onCommand:bugRunner.showLaunchpad",
+    "onCommand:bugRunner.showLog",
+    "onView:bugRunner.launchpad"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "bugRunner.start",
+        "title": "Start LOT-game",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bugRunner.showLaunchpad",
+        "title": "LOT-game: Show Play Panel"
+      },
+      {
+        "command": "bugRunner.showLog",
+        "title": "LOT-game: Show Output Log"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "bugRunner.start",
+          "group": "navigation",
+          "when": "editorFocus"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "bugRunner",
+          "title": "LOT-game",
+          "icon": "media/icon.png"
+        }
+      ]
+    },
+    "views": {
+      "bugRunner": [
+        {
+          "type": "webview",
+          "id": "bugRunner.launchpad",
+          "name": "Play",
+          "contextualTitle": "LOT-game"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "play": "node scripts/play-server.mjs",
+    "package": "vsce package --no-dependencies",
+    "vsix": "npm run compile && vsce package --no-dependencies",
+    "publish": "vsce publish --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.3.3"
+  }
+}

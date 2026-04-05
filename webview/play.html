@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';" />
+  <link rel="stylesheet" href="./style.css" />
+  <title>LOT-game</title>
+</head>
+<body>
+  <div id="app">
+    <header class="hud">
+      <span id="score-label">Score</span>
+      <span id="score">0</span>
+    </header>
+    <canvas id="game" width="720" height="280" tabindex="0" aria-label="LOT-game snake canvas"></canvas>
+    <p class="hint">Arrows or WASD · Eat JS, React, Vue… · Don’t hit walls or yourself</p>
+    <div id="overlay" class="overlay hidden" role="dialog" aria-labelledby="overlay-title">
+      <div class="card">
+        <h2 id="overlay-title">Game Over</h2>
+        <p id="overlay-reason" class="reason"></p>
+        <p class="final">Final score: <strong id="final-score">0</strong></p>
+        <button id="btn-restart" type="button">Play again</button>
+      </div>
+    </div>
+  </div>
+  <script src="./game.js"></script>
+</body>
+</html>
