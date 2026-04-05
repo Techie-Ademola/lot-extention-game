@@ -8,12 +8,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/danielolamilekan749-cell/lot-game-extention.git"
+    "url": "https://github.com/Techie-Ademola/lot-extention-game.git"
   },
   "bugs": {
-    "url": "https://github.com/danielolamilekan749-cell/lot-game-extention/issues"
+    "url": "https://github.com/Techie-Ademola/lot-extention-game/issues"
   },
-  "homepage": "https://github.com/danielolamilekan749-cell/lot-game-extention#readme",
+  "homepage": "https://github.com/Techie-Ademola/lot-extention-game#readme",
   "keywords": [
     "snake",
     "game",

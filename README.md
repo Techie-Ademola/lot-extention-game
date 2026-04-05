@@ -1,6 +1,6 @@
 # LOT-game
 
-**Repository:** [github.com/danielolamilekan749-cell/lot-game-extention](https://github.com/danielolamilekan749-cell/lot-game-extention)
+**Repository:** [github.com/Techie-Ademola/lot-extention-game](https://github.com/Techie-Ademola/lot-extention-game)
 
 Nokia-style snake inside VS Code / Cursor: eat **JS**, **React**, **Vue**, **TS**, and more instead of apples. Good for a quick break while tools or AI finish.
 
