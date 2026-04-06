@@ -1,8 +1,8 @@
 {
-  "name": "lot-games",
-  "displayName": "lot-games",
-  "description": "Stealth Hunter in the editor: collect JS/Vue/Py tags, Space to shoot, Python upgrades your gun, heat spawns chasing bosses.",
-  "version": "0.1.3",
+  "name": "lot-fight",
+  "displayName": "LOT-fight",
+  "description": "LOT-fight (Stealth Hunter) in the editor: collect JS/Vue/Py tags, Space to shoot, local receipt unlock for 1v1 over a WebSocket relay.",
+  "version": "0.2.0",
   "publisher": "LOT-game",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -24,6 +24,7 @@
     "break",
     "retro",
     "nokia",
+    "lot-fight",
     "lot-games"
   ],
   "engines": {
@@ -45,20 +46,20 @@
     "commands": [
       {
         "command": "bugRunner.start",
-        "title": "Start lot-games",
+        "title": "Start LOT-fight",
         "icon": "$(play)"
       },
       {
         "command": "bugRunner.showLaunchpad",
-        "title": "lot-games: Show Play Panel"
+        "title": "LOT-fight: Show Play Panel"
       },
       {
         "command": "bugRunner.showLog",
-        "title": "lot-games: Show Output Log"
+        "title": "LOT-fight: Show Output Log"
       },
       {
         "command": "bugRunner.notifyWorkComplete",
-        "title": "lot-games: Notify coding complete (in-game modal)"
+        "title": "LOT-fight: Notify coding complete (in-game modal)"
       }
     ],
     "menus": {
@@ -74,7 +75,7 @@
       "activitybar": [
         {
           "id": "bugRunner",
-          "title": "lot-games",
+          "title": "LOT-fight",
           "icon": "media/icon.png"
         }
       ]
@@ -85,29 +86,22 @@
           "type": "webview",
           "id": "bugRunner.launchpad",
           "name": "Play",
-          "contextualTitle": "lot-games"
+          "contextualTitle": "LOT-fight"
         }
       ]
     },
     "configuration": {
-      "title": "lot-games",
+      "title": "LOT-fight",
       "properties": {
-        "lotgames.supabaseUrl": {
+        "lotgames.multiplayerRelayUrl": {
           "type": "string",
-          "default": "",
-          "description": "Supabase project URL (https://xxxx.supabase.co). Enables public lobby list and IDE notifications when someone creates a lobby."
-        },
-        "lotgames.supabaseAnonKey": {
-          "type": "string",
-          "default": "",
-          "description": "Supabase anon (public) API key. Use with lotgames.supabaseUrl."
+          "default": "ws://127.0.0.1:8765",
+          "description": "WebSocket URL for 1v1 sync (run npm run mp-relay locally, or your hosted relay)."
         }
       }
     }
   },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.49.1"
-  },
+  "dependencies": {},
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",

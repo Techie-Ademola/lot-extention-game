@@ -368,6 +368,11 @@ body {
   outline-offset: 0;
 }
 
+.field-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* Operative carousel (briefing) — COD-style selector */
 .oper-carousel {
   display: flex;
@@ -729,6 +734,486 @@ body {
 .mp-lobby-cloud-status {
   margin-top: 8px;
   margin-bottom: 0;
+}
+
+.mp-lobby-lead {
+  margin-bottom: 12px;
+  line-height: 1.45;
+}
+
+.mp-lobby-card--modern {
+  padding-top: 16px;
+}
+
+.mp-lobby-hero {
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.mp-lobby-hero h2 {
+  margin: 0 0 4px;
+}
+
+.mp-lobby-tagline {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+.mp-lobby-create-card {
+  padding: 12px 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: linear-gradient(165deg, rgba(55, 148, 255, 0.09), rgba(0, 0, 0, 0.24));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.mp-btn-create-battle {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+
+.mp-available-battles {
+  margin-bottom: 12px;
+}
+
+.mp-available-battles__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.mp-available-battles__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mp-lobby-loading {
+  font-size: 11px;
+  opacity: 0.65;
+  font-weight: 600;
+}
+
+.mp-battle-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mp-battle-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.mp-battle-card__main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.mp-battle-card__avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(55, 148, 255, 0.35), rgba(168, 85, 247, 0.35));
+  flex-shrink: 0;
+}
+
+.mp-battle-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mp-battle-card__name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mp-battle-card__sub {
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.mp-battle-card__status {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.mp-battle-card__status--wait {
+  color: var(--vscode-testing-iconPassed, #73c991);
+  background: rgba(115, 201, 145, 0.12);
+}
+
+.mp-battle-card__status--busy {
+  color: var(--vscode-testing-iconQueued, #cca700);
+  background: rgba(204, 167, 0, 0.12);
+}
+
+.mp-battle-card__join {
+  min-width: 88px;
+  padding: 7px 12px;
+}
+
+.mp-duel-history-block {
+  margin-top: 8px;
+}
+
+.mp-lobby-footnote {
+  margin: 12px 0 6px;
+  font-size: 10px;
+  line-height: 1.45;
+  opacity: 0.55;
+}
+
+.mp-status-lobby--hidden {
+  display: none;
+}
+
+.mp-duel-status-line {
+  min-height: 1em;
+}
+
+.mp-paywall-panel {
+  margin-bottom: 14px;
+}
+
+.mp-paywall-card {
+  padding: 14px 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 200, 120, 0.2);
+  background: linear-gradient(160deg, rgba(255, 180, 80, 0.08), rgba(0, 0, 0, 0.28));
+}
+
+.mp-paywall-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mp-paywall-setup {
+  margin: 0 0 14px;
+  padding: 12px 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 200, 100, 0.35);
+  background: linear-gradient(145deg, rgba(255, 190, 90, 0.14), rgba(0, 0, 0, 0.22));
+}
+
+.mp-paywall-setup__title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 220, 160, 0.95);
+}
+
+.mp-paywall-setup__body {
+  margin: 0 0 8px !important;
+}
+
+.mp-paywall-setup__list {
+  margin: 0;
+  padding-left: 1.15em;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.92;
+}
+
+.mp-paywall-setup__list code {
+  font-size: 11px;
+}
+
+.mp-paywall-setup__code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(230, 235, 245, 0.92);
+}
+
+.mp-paywall-card--needs-setup .mp-paywall-paycopy,
+.mp-paywall-card--needs-setup .mp-paywall-paybox {
+  opacity: 0.72;
+}
+
+.mp-paywall-paycopy {
+  margin-top: 0;
+}
+
+.mp-paywall-paybox {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mp-paywall-paybox p {
+  margin: 0.25em 0;
+}
+
+.mp-paywall-mono {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.04em;
+}
+
+.mp-paywall-pending {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-testing-iconPassed, #73c991);
+  background: rgba(115, 201, 145, 0.12);
+}
+
+.mp-paywall-file {
+  padding: 8px;
+  font-size: 12px;
+}
+
+.mp-paywall-hint {
+  margin: 4px 0 10px;
+  font-size: 10px;
+  opacity: 0.65;
+}
+
+.mp-paywall-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.mp-paywall-msg {
+  margin: 10px 0 0;
+  font-size: 12px;
+  min-height: 1.2em;
+}
+
+.mp-section-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  opacity: 0.88;
+}
+
+.mp-duel-panel {
+  margin-top: 0;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vscode-widget-border, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--vscode-editor-background, #1e1e1e) 55%, transparent);
+}
+
+.mp-duel-panel > h3.mp-section-title:first-child {
+  margin-top: 0;
+}
+
+.mp-duel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mp-duel-actions--primary {
+  margin-top: 4px;
+}
+
+.mp-duel-actions .btn-secondary {
+  flex: 1 1 auto;
+  min-width: 100px;
+}
+
+.btn-secondary--emph {
+  border-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 25%, transparent);
+}
+
+.mp-duel-battlefield {
+  margin: 0 0 10px;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mp-duel-battlefield .field-label {
+  padding: 0;
+  margin-bottom: 2px;
+}
+
+.mp-duel-bf-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+.mp-duel-bf-opt:has(input:checked) {
+  border-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 40%, transparent);
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 12%, rgba(0, 0, 0, 0.25));
+}
+
+.mp-duel-bf-opt input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.mp-duel-bf-opt__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mp-duel-bf-opt__body strong {
+  font-size: 13px;
+}
+
+.mp-duel-bf-opt__body small {
+  font-size: 11px;
+  opacity: 0.72;
+  line-height: 1.3;
+}
+
+.mp-advanced-accordion {
+  margin-top: 14px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.mp-advanced-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground, rgba(255, 255, 255, 0.65));
+}
+
+.mp-advanced-accordion[open] .mp-advanced-summary {
+  margin-bottom: 8px;
+}
+
+.mp-advanced-accordion .field-label:first-of-type {
+  margin-top: 4px;
+}
+
+.mp-duel-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.mp-duel-empty {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.mp-duel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.mp-duel-row__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mp-duel-row__host {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-duel-row__room {
+  font-size: 10px;
+  opacity: 0.75;
+  word-break: break-all;
+}
+
+.mp-duel-row__join {
+  flex-shrink: 0;
+  min-width: 72px;
+  padding: 6px 12px;
+}
+
+.mp-duel-panel .mp-status {
+  margin: 4px 0 0;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.mp-duel-waiting {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.mp-duel-history {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.hud-duel-opp {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--vscode-testing-iconFailed, #f48771);
 }
 
 .btn-secondary {

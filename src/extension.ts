@@ -1,23 +1,21 @@
 import * as vscode from "vscode";
-import { createClient, SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
 
 const LAUNCHPAD_VIEW_TYPE = "bugRunner.launchpad";
 const REVEAL_LAUNCHPAD_ONCE_KEY = "bugRunner.revealedLaunchpadOnce";
 const INSTALL_CLIENT_KEY = "bugRunner.installClientId";
 
 let log: vscode.OutputChannel;
-/** Last opened Stealth Hunter webview panel (for postMessage from commands). */
+/** Last opened game webview panel (for postMessage from commands). */
 let activeGameWebviewPanel: vscode.WebviewPanel | undefined;
 
-let lobbySupabase: SupabaseClient | null = null;
-let lobbyChannel: RealtimeChannel | null = null;
-
-function disposeLobbyRealtime(): void {
-  if (lobbyChannel && lobbySupabase) {
-    void lobbySupabase.removeChannel(lobbyChannel);
-  }
-  lobbyChannel = null;
-  lobbySupabase = null;
+function getWebviewLotgamesConfigJson(): string {
+  const cfg = vscode.workspace.getConfiguration("lotgames");
+  const multiplayerRelayUrl = (cfg.get<string>("multiplayerRelayUrl") || "ws://127.0.0.1:8765").trim();
+  return JSON.stringify({
+    url: "",
+    anonKey: "",
+    multiplayerRelayUrl: multiplayerRelayUrl || "ws://127.0.0.1:8765",
+  });
 }
 
 function safeRandomInstallId(): string {
@@ -41,56 +39,8 @@ async function getOrCreateInstallClientId(context: vscode.ExtensionContext): Pro
   return id;
 }
 
-async function startLobbyRealtimeIfConfigured(context: vscode.ExtensionContext): Promise<void> {
-  disposeLobbyRealtime();
-  const cfg = vscode.workspace.getConfiguration("lotgames");
-  const url = (cfg.get<string>("supabaseUrl") || "").trim();
-  const key = (cfg.get<string>("supabaseAnonKey") || "").trim();
-  if (!url || !key) {
-    return;
-  }
-  const installId = await getOrCreateInstallClientId(context);
-  try {
-    lobbySupabase = createClient(url, key);
-    lobbyChannel = lobbySupabase
-      .channel(`lotgames-lobby-${installId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12)}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "lot_games_lobbies" },
-        (payload) => {
-          const row = payload.new as Record<string, unknown> | null;
-          if (!row) {
-            return;
-          }
-          const hid = String(row.host_install_id ?? "");
-          if (hid && hid === installId) {
-            return;
-          }
-          const name = String(row.host_display_name || "A pilot").slice(0, 48);
-          const room = String(row.room_code || "????").slice(0, 16);
-          void vscode.window
-            .showInformationMessage(
-              `lot-games: ${name} advertised a multiplayer lobby (room ${room}). Open Multiplayer in the game to join.`,
-              "Open lot-games"
-            )
-            .then((choice) => {
-              if (choice === "Open lot-games") {
-                void vscode.commands.executeCommand("bugRunner.start");
-              }
-            });
-        }
-      );
-    void lobbyChannel.subscribe();
-    log.appendLine("lot-games: Supabase Realtime lobby listener active.");
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    log.appendLine(`lot-games: Supabase Realtime setup failed: ${msg}`);
-  }
-}
-
 /**
  * Column for the game webview: active editor group when possible, otherwise first column.
- * `ViewColumn.Active` (-1) is unreliable when no editor has focus (welcome page, empty window).
  */
 function getGameColumn(): vscode.ViewColumn {
   const col = vscode.window.activeTextEditor?.viewColumn;
@@ -100,22 +50,10 @@ function getGameColumn(): vscode.ViewColumn {
   return vscode.ViewColumn.One;
 }
 
-/**
- * Activates the extension and registers lot-games commands + sidebar launchpad.
- */
 export function activate(context: vscode.ExtensionContext): void {
-  log = vscode.window.createOutputChannel("lot-games");
-  log.appendLine("lot-games extension activated.");
+  log = vscode.window.createOutputChannel("LOT-fight");
+  log.appendLine("LOT-fight extension activated.");
   context.subscriptions.push(log);
-
-  void startLobbyRealtimeIfConfigured(context);
-  context.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("lotgames")) {
-        void startLobbyRealtimeIfConfigured(context);
-      }
-    })
-  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand("bugRunner.start", () => {
@@ -125,9 +63,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         await vscode.commands.executeCommand("workbench.view.extension.bugRunner");
       } catch {
-        vscode.window.showInformationMessage(
-          "Open lot-games from the activity bar (icon on the left)."
-        );
+        vscode.window.showInformationMessage("Open LOT-fight from the activity bar (icon on the left).");
       }
     }),
     vscode.commands.registerCommand("bugRunner.showLog", () => {
@@ -138,7 +74,7 @@ export function activate(context: vscode.ExtensionContext): void {
         void activeGameWebviewPanel.webview.postMessage({ type: "lotgames-work-complete" });
       } else {
         void vscode.window.showInformationMessage(
-          "Open lot-games first (Start lot-games), then run this command again."
+          "Open LOT-fight first (Start LOT-fight), then run this command again."
         );
       }
     })
@@ -151,17 +87,11 @@ export function activate(context: vscode.ExtensionContext): void {
     )
   );
 
-  context.subscriptions.push({
-    dispose: () => {
-      disposeLobbyRealtime();
-    },
-  });
-
   void revealLaunchpadOnce(context);
 }
 
 export function deactivate(): void {
-  disposeLobbyRealtime();
+  /* no-op */
 }
 
 class BugRunnerLaunchpadProvider implements vscode.WebviewViewProvider {
@@ -205,8 +135,8 @@ function getLaunchpadHtml(): string {
 </head>
 <body>
   <h1>Waiting on AI?</h1>
-  <p>Play <strong>Stealth Hunter</strong> — pilot profile, 4 skins, guards shoot back, optional <code>npm run mp-relay</code> for squad ghosts (WASD, Space).</p>
-  <button id="start" type="button">Start lot-games</button>
+  <p>Play <strong>LOT-fight</strong> (Stealth Hunter) — tags, duels over a relay (<code>npm run mp-relay</code>), WASD + Space.</p>
+  <button id="start" type="button">Start LOT-fight</button>
   <p class="hint">Also: play icon in the editor title bar, Command Palette, or <code>npm run play</code> in a terminal.</p>
   <script>
     (function () {
@@ -228,19 +158,16 @@ async function revealLaunchpadOnce(context: vscode.ExtensionContext): Promise<vo
   try {
     await vscode.commands.executeCommand("workbench.view.extension.bugRunner");
   } catch {
-    // Some forks use different command IDs; sidebar remains available from the activity bar.
+    /* sidebar remains available from the activity bar */
   }
 }
 
-/**
- * Loads webview HTML via workspace.fs (works when Uri.fsPath is not on disk).
- */
 async function openGamePanel(context: vscode.ExtensionContext): Promise<void> {
   try {
     const column = getGameColumn();
     const panel = vscode.window.createWebviewPanel(
       "bugRunner",
-      "lot-games",
+      "LOT-fight",
       column,
       {
         enableScripts: true,
@@ -257,10 +184,7 @@ async function openGamePanel(context: vscode.ExtensionContext): Promise<void> {
     });
 
     const installId = await getOrCreateInstallClientId(context);
-    const cfg = vscode.workspace.getConfiguration("lotgames");
-    const supabaseUrl = (cfg.get<string>("supabaseUrl") || "").trim();
-    const supabaseAnonKey = (cfg.get<string>("supabaseAnonKey") || "").trim();
-    const supabaseJson = JSON.stringify({ url: supabaseUrl, anonKey: supabaseAnonKey });
+    const supabaseJson = getWebviewLotgamesConfigJson();
 
     context.subscriptions.push(
       panel.webview.onDidReceiveMessage((msg: { type?: string; name?: string; room?: string }) => {
@@ -268,7 +192,7 @@ async function openGamePanel(context: vscode.ExtensionContext): Promise<void> {
           const who = (msg.name || "").trim() || "Another pilot";
           const room = (msg.room || "").trim() || "?";
           void vscode.window.showInformationMessage(
-            `lot-games: ${who} joined multiplayer room "${room}" (ghost sync — panel must stay open).`
+            `LOT-fight: ${who} joined multiplayer room "${room}" (keep the panel open).`
           );
         }
       })
@@ -301,7 +225,7 @@ async function openGamePanel(context: vscode.ExtensionContext): Promise<void> {
       .replace(/\{\{LOTGAMES_INSTALL_ID_JSON\}\}/g, JSON.stringify(installId));
 
     panel.webview.html = html;
-    log.appendLine("Opened lot-games webview panel.");
+    log.appendLine("Opened LOT-fight webview panel.");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     log.appendLine(`Failed to open game: ${msg}`);
@@ -310,7 +234,7 @@ async function openGamePanel(context: vscode.ExtensionContext): Promise<void> {
     }
     log.show(true);
     void vscode.window.showErrorMessage(
-      `lot-games could not open. View → Output → "lot-games" for details. ${msg}`
+      `LOT-fight could not open. View → Output → "LOT-fight" for details. ${msg}`
     );
   }
 }

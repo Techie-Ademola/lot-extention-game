@@ -60,8 +60,26 @@
   const btnMpLobbyRefreshCloud = document.getElementById("btn-mp-lobby-refresh-cloud");
   const btnMpCreateCloudLobby = document.getElementById("btn-mp-create-cloud-lobby");
   const btnMpStopCloudLobby = document.getElementById("btn-mp-stop-cloud-lobby");
+  const mpDuelPanel = document.getElementById("mp-duel-panel");
+  const btnMpDuelCreate = document.getElementById("btn-mp-duel-create");
+  const mpDuelList = document.getElementById("mp-duel-list");
+  const mpDuelStatus = document.getElementById("mp-duel-status");
+  const mpDuelWaiting = document.getElementById("mp-duel-waiting");
+  const mpDuelHistory = document.getElementById("mp-duel-history");
+  const mpDuelListLoading = document.getElementById("mp-duel-list-loading");
+  const mpDuelEmpty = document.getElementById("mp-duel-empty");
+  const mpPaywallPanel = document.getElementById("mp-paywall-panel");
+  const mpPaywallPending = document.getElementById("mp-paywall-pending");
+  const mpPaywallAmount = document.getElementById("mp-paywall-amount");
+  const mpPaywallNote = document.getElementById("mp-paywall-note");
+  const mpPaywallReceipt = document.getElementById("mp-paywall-receipt");
+  const mpPaywallMsg = document.getElementById("mp-paywall-msg");
+  const btnMpPaywallSubmit = document.getElementById("btn-mp-paywall-submit");
+  const mpPaywallSetup = document.getElementById("mp-paywall-setup");
+  const mpLobbyLead = document.getElementById("mp-lobby-lead");
   const tagDeckGrid = document.getElementById("tag-deck-grid");
   const tagDeckCountEl = document.getElementById("tag-deck-count");
+  const tagDeckPanel = document.querySelector(".tag-deck-panel");
   const loadingScreen = document.getElementById("loading-screen");
   const loadingBarFill = document.getElementById("loading-bar-fill");
   const mainMenu = document.getElementById("main-menu");
@@ -144,16 +162,37 @@
   const cloudCfg =
     typeof window !== "undefined" && window.__LOTGAMES_SUPABASE__
       ? window.__LOTGAMES_SUPABASE__
-      : { url: "", anonKey: "" };
+      : { url: "", anonKey: "", multiplayerRelayUrl: "" };
   const installClientId =
     typeof window !== "undefined" && window.__LOTGAMES_INSTALL_ID__ !== undefined && window.__LOTGAMES_INSTALL_ID__ !== null
       ? String(window.__LOTGAMES_INSTALL_ID__)
       : "browser";
 
   let mpCloudPollTimer = null;
+  let mpBattleLobbyPollTimer = null;
   let mpCloudHeartbeatTimer = null;
   /** @type {{ id: string, secret: string } | null} */
   let mpHostedLobby = null;
+
+  const DUEL_MAX_HP = 18;
+  let duelMode = false;
+  let duelIsHost = false;
+  /** @type {{ id: string, secret: string } | null} */
+  let duelBattleMeta = null;
+  let duelPendingStart = false;
+  let duelOpponentHpDisplay = DUEL_MAX_HP;
+  let duelBattleHeartbeatTimer = null;
+  let duelEndLock = false;
+  /** @type {number} Host's chosen duel map index (0–2); sent in duel_start. */
+  let duelSelectedBattlefield = 0;
+  /** @type {number} Active duel layout during play. */
+  let duelActiveBattlefield = 0;
+
+  let mpEntitlementUnlocked = false;
+  let mpEntitlementPending = false;
+
+  let suppressCloudPush = false;
+  let pilotCloudPushTimer = null;
 
   const VIEW_W = canvas.width;
   const VIEW_H = canvas.height;
@@ -183,6 +222,8 @@
   const SETTINGS_KEY = "lotGames_v1_settings";
   const LEADER_KEY = "lotGames_v1_leaderboard";
   const ACH_KEY = "lotGames_v1_achievements";
+  /** Local-only multiplayer unlock (receipt stored in browser; no cloud). */
+  const MP_LOCAL_UNLOCK_KEY = "lotGames_v1_mp_local";
 
   /**
    * @type {{
@@ -621,7 +662,7 @@
   let firedThisRun = 0;
   let guardsKilled = 0;
 
-  /** @type {{ name: string, characterId: string, runs: number, wins: number, createdAt: string, totalTags?: number, totalHeat?: number }} */
+  /** @type {{ name: string, characterId: string, runs: number, wins: number, createdAt: string, totalTags?: number, totalHeat?: number, lastCloudPushOkAt?: string }} */
   let profile = {
     name: "",
     characterId: "f2og4",
@@ -630,6 +671,7 @@
     createdAt: "",
     totalTags: 0,
     totalHeat: 0,
+    lastCloudPushOkAt: "",
   };
 
   /** @type {{ difficulty: string, sfx: number, mute: boolean, music: boolean, battlefield: number }} */
@@ -742,6 +784,7 @@
           createdAt: String(p.createdAt || ""),
           totalTags: Number(p.totalTags) || 0,
           totalHeat: Number(p.totalHeat) || 0,
+          lastCloudPushOkAt: String(p.lastCloudPushOkAt || ""),
         };
       }
     } catch {
@@ -757,6 +800,9 @@
       localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
     } catch {
       /* ignore */
+    }
+    if (!suppressCloudPush) {
+      schedulePilotSupabasePush();
     }
   }
 
@@ -804,6 +850,9 @@
     } catch {
       /* ignore */
     }
+    if (!suppressCloudPush) {
+      schedulePilotSupabasePush();
+    }
   }
 
   function loadAchievements() {
@@ -825,6 +874,9 @@
       localStorage.setItem(ACH_KEY, JSON.stringify([...achievementsUnlocked]));
     } catch {
       /* ignore */
+    }
+    if (!suppressCloudPush) {
+      schedulePilotSupabasePush();
     }
   }
 
@@ -943,17 +995,224 @@
     return u.startsWith("https://") && k.length >= 20;
   }
 
+  function readLocalMultiplayerUnlockState() {
+    try {
+      const raw = localStorage.getItem(MP_LOCAL_UNLOCK_KEY);
+      if (!raw) {
+        return { unlocked: false, pendingSubmission: false };
+      }
+      const o = JSON.parse(raw);
+      return {
+        unlocked: !!o.unlocked,
+        pendingSubmission: !!o.pendingSubmission,
+      };
+    } catch {
+      return { unlocked: false, pendingSubmission: false };
+    }
+  }
+
+  function getMultiplayerRelayUrl() {
+    const r = String(cloudCfg.multiplayerRelayUrl || "").trim();
+    if (/^wss?:\/\//i.test(r)) {
+      return r;
+    }
+    return "ws://127.0.0.1:8765";
+  }
+
+  function syncLobbyRelayField() {
+    if (mpUrlLobby) {
+      mpUrlLobby.value = getMultiplayerRelayUrl();
+    }
+  }
+
+  function duelMapLabel(idx) {
+    const labels = ["Split lane", "Crossfire", "Flank"];
+    return labels[clamp(Number(idx) || 0, 0, 2)] || "Arena";
+  }
+
+  function lobbyBattleStatusMeta(status, guestName) {
+    const g = guestName != null && String(guestName).trim().length > 0;
+    if (String(status) === "matched" || g) {
+      return { text: "In progress", busy: true };
+    }
+    return { text: "Waiting", busy: false };
+  }
+
   function syncMpCloudUiVisibility() {
     if (!mpLobbyCloudPanel) {
       return;
     }
-    const on = cloudSupabaseConfigured();
-    mpLobbyCloudPanel.classList.toggle("hidden", !on);
-    if (mpLobbyCloudHint) {
-      mpLobbyCloudHint.textContent = on
-        ? "Advertising notifies other installs (same Supabase URL + anon key in Settings). They can open Multiplayer and refresh this list."
-        : "";
+    mpLobbyCloudPanel.classList.add("hidden");
+  }
+
+  function syncMpLobbyLeadText() {
+    if (!mpLobbyLead) {
+      return;
     }
+    if (!mpEntitlementUnlocked) {
+      mpLobbyLead.innerHTML =
+        "Pay via <strong>Opay</strong> and submit your receipt below. Your receipt is stored on this device only — multiplayer unlocks here after you submit (verify payment separately if needed).";
+    } else {
+      mpLobbyLead.innerHTML =
+        "Pick a <strong>map</strong> and tap <strong>Create battle</strong> — you get a <strong>room code</strong>. Your opponent uses the <strong>same relay URL</strong> and pastes that code under <strong>Briefing → Connect</strong>, then <strong>Connect</strong>.";
+    }
+  }
+
+  function syncPaywallFormInteractive(enabled) {
+    const on = !!enabled;
+    if (mpPaywallAmount) {
+      mpPaywallAmount.disabled = !on;
+    }
+    if (mpPaywallNote) {
+      mpPaywallNote.disabled = !on;
+    }
+    if (mpPaywallReceipt) {
+      mpPaywallReceipt.disabled = !on;
+    }
+    if (btnMpPaywallSubmit) {
+      btnMpPaywallSubmit.disabled = !on;
+    }
+  }
+
+  function applyMultiplayerEntitlementUi() {
+    syncMpLobbyLeadText();
+    const paywallCard = mpPaywallPanel?.querySelector(".mp-paywall-card");
+    mpPaywallSetup?.classList.add("hidden");
+    if (paywallCard) {
+      paywallCard.classList.remove("mp-paywall-card--needs-setup");
+    }
+
+    if (mpEntitlementUnlocked) {
+      mpPaywallPanel?.classList.add("hidden");
+      mpDuelPanel?.classList.remove("hidden");
+      mpPaywallPending?.classList.add("hidden");
+      syncPaywallFormInteractive(false);
+    } else {
+      mpPaywallPanel?.classList.remove("hidden");
+      mpDuelPanel?.classList.add("hidden");
+      syncPaywallFormInteractive(true);
+      if (mpPaywallPending) {
+        mpPaywallPending.classList.toggle("hidden", !mpEntitlementPending);
+      }
+    }
+  }
+
+  async function refreshMultiplayerEntitlement() {
+    const local = readLocalMultiplayerUnlockState();
+    mpEntitlementUnlocked = local.unlocked;
+    mpEntitlementPending = local.pendingSubmission;
+    applyMultiplayerEntitlementUi();
+  }
+
+  function multiplayerMatchesUnlocked() {
+    return mpEntitlementUnlocked;
+  }
+
+  /** @param {File} file */
+  function guessReceiptMime(file) {
+    const fromType = (file.type || "").toLowerCase();
+    if (fromType) {
+      return fromType;
+    }
+    const n = (file.name || "").toLowerCase();
+    if (n.endsWith(".jpg") || n.endsWith(".jpeg")) {
+      return "image/jpeg";
+    }
+    if (n.endsWith(".png")) {
+      return "image/png";
+    }
+    if (n.endsWith(".webp")) {
+      return "image/webp";
+    }
+    if (n.endsWith(".pdf")) {
+      return "application/pdf";
+    }
+    return "";
+  }
+
+  async function submitMultiplayerUnlockProof() {
+    if (!mpPaywallAmount || !mpPaywallReceipt || !mpPaywallMsg) {
+      return;
+    }
+    const amt = Number(mpPaywallAmount.value);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      mpPaywallMsg.textContent = "Enter the amount you paid (NGN).";
+      return;
+    }
+    const file = mpPaywallReceipt.files && mpPaywallReceipt.files[0];
+    if (!file) {
+      mpPaywallMsg.textContent = "Choose a receipt image or PDF.";
+      return;
+    }
+    if (file.size > 2.5 * 1024 * 1024) {
+      mpPaywallMsg.textContent = "File is too large — use a smaller image or PDF.";
+      return;
+    }
+    const allowed = new Set([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/jpg",
+      "application/pdf",
+    ]);
+    const mime = guessReceiptMime(file);
+    if (!allowed.has(mime)) {
+      mpPaywallMsg.textContent = "Use JPG, PNG, WebP, or PDF.";
+      return;
+    }
+    if (btnMpPaywallSubmit) {
+      btnMpPaywallSubmit.disabled = true;
+    }
+    mpPaywallMsg.textContent = "Uploading…";
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const dataUrl = String(reader.result || "");
+        const comma = dataUrl.indexOf(",");
+        let base64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+        if (base64.length > 1_800_000) {
+          base64 = base64.slice(0, 1_800_000);
+        }
+        const note = mpPaywallNote ? mpPaywallNote.value.trim().slice(0, 200) : "";
+        const payload = {
+          v: 1,
+          unlocked: true,
+          pendingSubmission: false,
+          submittedAt: new Date().toISOString(),
+          installId: installClientId,
+          displayName: (profile.name || "Pilot").slice(0, 48),
+          amount: amt,
+          payerNote: note,
+          receiptMime: mime,
+          receiptBase64: base64,
+        };
+        try {
+          localStorage.setItem(MP_LOCAL_UNLOCK_KEY, JSON.stringify(payload));
+        } catch {
+          mpPaywallMsg.textContent = "Storage full — try a smaller receipt image.";
+          return;
+        }
+        mpPaywallMsg.textContent =
+          "Receipt saved on this device — multiplayer is unlocked here. Keep your Opay proof for your records.";
+        if (mpPaywallReceipt) {
+          mpPaywallReceipt.value = "";
+        }
+        await refreshMultiplayerEntitlement();
+      } catch {
+        mpPaywallMsg.textContent = "Could not save receipt — try again.";
+      } finally {
+        if (btnMpPaywallSubmit) {
+          btnMpPaywallSubmit.disabled = false;
+        }
+      }
+    };
+    reader.onerror = () => {
+      mpPaywallMsg.textContent = "Could not read the file.";
+      if (btnMpPaywallSubmit) {
+        btnMpPaywallSubmit.disabled = false;
+      }
+    };
+    reader.readAsDataURL(file);
   }
 
   function mpCloudHeaders(base) {
@@ -989,22 +1248,146 @@
     });
   }
 
-  /** First profile save only: store pilot name in Supabase (requires lotgames.* settings + migration). */
-  async function registerPilotToSupabaseFirstTime(displayName) {
+  function unwrapRpcPayload(data, rpcName) {
+    if (data == null) {
+      return null;
+    }
+    if (typeof data === "object" && !Array.isArray(data) && rpcName in data) {
+      return data[rpcName];
+    }
+    return data;
+  }
+
+  function schedulePilotSupabasePush() {
+    if (suppressCloudPush || !cloudSupabaseConfigured() || installClientId === "browser") {
+      return;
+    }
+    if (pilotCloudPushTimer) {
+      clearTimeout(pilotCloudPushTimer);
+    }
+    pilotCloudPushTimer = setTimeout(() => {
+      pilotCloudPushTimer = null;
+      void syncPilotToSupabase();
+    }, 900);
+  }
+
+  async function syncPilotToSupabase() {
     if (!cloudSupabaseConfigured() || installClientId === "browser") {
       return;
     }
+    if (!profile.name || profile.name.length < 2) {
+      return;
+    }
+    const runs = Math.max(0, Math.floor(profile.runs || 0));
+    let wins = Math.max(0, Math.floor(profile.wins || 0));
+    if (wins > runs) {
+      wins = runs;
+    }
     try {
-      const res = await supabaseRpc("lot_games_register_pilot", {
+      const res = await supabaseRpc("lot_games_sync_pilot", {
         _install_id: installClientId,
-        _display_name: displayName,
+        _display_name: profile.name,
         _character_id: profile.characterId || null,
+        _runs: runs,
+        _wins: wins,
+        _total_tags: Math.max(0, Math.floor(profile.totalTags || 0)),
+        _total_heat: Math.max(0, Math.floor(profile.totalHeat || 0)),
+        _achievements: [...achievementsUnlocked],
+        _settings: {
+          difficulty: settings.difficulty,
+          sfx: settings.sfx,
+          mute: settings.mute,
+          music: settings.music,
+          battlefield: settings.battlefield,
+        },
       });
       if (!res.ok) {
         return;
       }
+      try {
+        await res.text();
+      } catch {
+        /* ignore */
+      }
+      suppressCloudPush = true;
+      try {
+        profile.lastCloudPushOkAt = new Date().toISOString();
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+      } finally {
+        suppressCloudPush = false;
+      }
     } catch {
-      /* offline / CORS / missing RPC — local profile still saved */
+      /* ignore */
+    }
+  }
+
+  async function pullPilotFromSupabase() {
+    if (!cloudSupabaseConfigured() || installClientId === "browser") {
+      return;
+    }
+    try {
+      const res = await supabaseRpc("lot_games_get_pilot", { _install_id: installClientId });
+      if (!res.ok) {
+        return;
+      }
+      const raw = await res.json();
+      const row = unwrapRpcPayload(raw, "lot_games_get_pilot");
+      if (row == null || typeof row !== "object" || Array.isArray(row)) {
+        return;
+      }
+
+      const remoteAt = row.updated_at ? Date.parse(String(row.updated_at)) : 0;
+      const localAt = profile.lastCloudPushOkAt ? Date.parse(profile.lastCloudPushOkAt) : 0;
+      if (profile.lastCloudPushOkAt && localAt > remoteAt) {
+        return;
+      }
+
+      suppressCloudPush = true;
+      try {
+        if (row.display_name) {
+          profile.name = String(row.display_name).trim().slice(0, 20);
+        }
+        const cid = row.character_id ? String(row.character_id) : "";
+        if (cid && CHARACTERS.some((c) => c.id === cid)) {
+          profile.characterId = cid;
+        }
+        profile.runs = Number(row.runs) || 0;
+        profile.wins = Math.min(Number(row.wins) || 0, profile.runs);
+        profile.totalTags = Number(row.total_tags) || 0;
+        profile.totalHeat = Number(row.total_heat) || 0;
+        if (!profile.createdAt && row.created_at) {
+          profile.createdAt = String(row.created_at);
+        }
+        profile.lastCloudPushOkAt = String(row.updated_at || new Date().toISOString());
+
+        const ach = row.achievements;
+        if (Array.isArray(ach)) {
+          achievementsUnlocked = new Set(ach.map(String));
+          saveAchievements();
+        }
+
+        if (row.settings && typeof row.settings === "object") {
+          const s = row.settings;
+          if (["rookie", "agent", "phantom"].includes(String(s.difficulty))) {
+            settings.difficulty = String(s.difficulty);
+          }
+          settings.sfx = clamp(Number(s.sfx) || settings.sfx, 0, 100);
+          settings.mute = !!s.mute;
+          settings.music = typeof s.music === "boolean" ? s.music : settings.music;
+          settings.battlefield = clamp(Number(s.battlefield) || settings.battlefield, 0, 2);
+          try {
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+          } catch {
+            /* ignore */
+          }
+        }
+
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+      } finally {
+        suppressCloudPush = false;
+      }
+    } catch {
+      /* ignore */
     }
   }
 
@@ -1110,16 +1493,15 @@
   }
 
   async function createMpCloudLobby() {
-    if (!cloudSupabaseConfigured() || !mpUrlLobby) {
+    if (!cloudSupabaseConfigured()) {
       return;
     }
-    const relay = mpUrlLobby.value.trim();
+    let relay = mpUrlLobby ? mpUrlLobby.value.trim() : "";
     if (!/^wss?:\/\//i.test(relay)) {
-      if (mpLobbyCloudStatus) {
-        mpLobbyCloudStatus.textContent = "Set Relay URL to ws:// or wss:// before advertising.";
-        mpLobbyCloudStatus.style.color = "";
+      relay = "ws://127.0.0.1:8765";
+      if (mpUrlLobby) {
+        mpUrlLobby.value = relay;
       }
-      return;
     }
     const room = generateRoomCode();
     const name = (profile.name || "Agent").slice(0, 48);
@@ -1223,14 +1605,27 @@
     mpCloudHeartbeatTimer = setInterval(() => void tick(), 45000);
   }
 
-  function onMpLobbyModalOpen() {
+  function stopMpBattleLobbyPoll() {
+    if (mpBattleLobbyPollTimer) {
+      clearInterval(mpBattleLobbyPollTimer);
+      mpBattleLobbyPollTimer = null;
+    }
+  }
+
+  async function onMpLobbyModalOpen() {
     syncMpCloudUiVisibility();
-    if (!cloudSupabaseConfigured()) {
+    syncLobbyRelayField();
+    stopMpBattleLobbyPoll();
+    if (mpPaywallMsg) {
+      mpPaywallMsg.textContent = "";
+    }
+    await refreshMultiplayerEntitlement();
+    if (!multiplayerMatchesUnlocked()) {
       return;
     }
-    void refreshMpCloudLobbyList();
+    void refreshDuelBattlesList();
+    void renderDuelHistoryPanel();
     stopMpCloudPoll();
-    mpCloudPollTimer = setInterval(() => void refreshMpCloudLobbyList(), 10000);
     if (mpHostedLobby) {
       startMpCloudHeartbeat();
       if (btnMpStopCloudLobby) {
@@ -1241,6 +1636,339 @@
 
   function onMpLobbyModalClose() {
     stopMpCloudPoll();
+    stopMpBattleLobbyPoll();
+  }
+
+  function stopDuelBattleHeartbeat() {
+    if (duelBattleHeartbeatTimer) {
+      clearInterval(duelBattleHeartbeatTimer);
+      duelBattleHeartbeatTimer = null;
+    }
+  }
+
+  function startDuelBattleHeartbeat() {
+    stopDuelBattleHeartbeat();
+    if (!duelBattleMeta || !cloudSupabaseConfigured()) {
+      return;
+    }
+    const tick = async () => {
+      try {
+        await supabaseRpc("lot_games_battle_host_heartbeat", {
+          _battle_id: duelBattleMeta.id,
+          _secret: duelBattleMeta.secret,
+        });
+      } catch {
+        /* ignore */
+      }
+    };
+    void tick();
+    duelBattleHeartbeatTimer = setInterval(() => void tick(), 35000);
+  }
+
+  async function refreshDuelBattlesList() {
+    if (!mpDuelList) {
+      return;
+    }
+    if (!cloudSupabaseConfigured()) {
+      if (mpDuelListLoading) {
+        mpDuelListLoading.classList.add("hidden");
+      }
+      mpDuelList.innerHTML = "";
+      const hint = document.createElement("div");
+      hint.className = "mp-battle-card mp-battle-card--hint";
+      hint.setAttribute("role", "listitem");
+      hint.innerHTML = `<div class="mp-battle-card__main"><div class="mp-battle-card__text"><span class="mp-battle-card__name">Play with a friend</span><span class="mp-battle-card__sub">Host: Create battle and share the room code. Guest: Briefing → same relay URL, paste room, Connect.</span></div></div>`;
+      mpDuelList.appendChild(hint);
+      if (mpDuelEmpty) {
+        mpDuelEmpty.classList.add("hidden");
+      }
+      return;
+    }
+    if (mpDuelListLoading) {
+      mpDuelListLoading.classList.remove("hidden");
+    }
+    try {
+      const res = await supabaseRpc("lot_games_list_lobby_battles", {
+        _install_id: installClientId,
+        _limit: 40,
+      });
+      if (!res.ok) {
+        throw new Error(String(res.status));
+      }
+      const raw = await res.json();
+      const list = unwrapRpcPayload(raw, "lot_games_list_lobby_battles");
+      mpDuelList.innerHTML = "";
+      const empty = !Array.isArray(list) || list.length === 0;
+      if (mpDuelEmpty) {
+        mpDuelEmpty.classList.toggle("hidden", !empty);
+      }
+      if (empty) {
+        return;
+      }
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        const host = String(b.host_display_name || "Pilot");
+        const guest = b.guest_display_name != null ? String(b.guest_display_name) : "";
+        const st = lobbyBattleStatusMeta(b.status, guest);
+        const joinable = !!b.joinable;
+        const youHost = !!b.you_are_host;
+        const mapName = duelMapLabel(b.battlefield_idx);
+
+        const row = document.createElement("div");
+        row.className = "mp-battle-card";
+        row.setAttribute("role", "listitem");
+        row.innerHTML = `
+          <div class="mp-battle-card__main">
+            <span class="mp-battle-card__avatar" aria-hidden="true"></span>
+            <div class="mp-battle-card__text">
+              <span class="mp-battle-card__name"></span>
+              <span class="mp-battle-card__sub"></span>
+            </div>
+          </div>
+          <span class="mp-battle-card__status"></span>
+          <button type="button" class="btn-secondary mp-battle-card__join">Join</button>`;
+
+        const nameEl = row.querySelector(".mp-battle-card__name");
+        const subEl = row.querySelector(".mp-battle-card__sub");
+        const statusEl = row.querySelector(".mp-battle-card__status");
+        const joinBtn = row.querySelector(".mp-battle-card__join");
+
+        if (nameEl) {
+          nameEl.textContent = youHost ? `${host} (you)` : host;
+        }
+        if (subEl) {
+          subEl.textContent = st.busy && guest ? `${mapName} · vs ${guest}` : `${mapName} · 1v1`;
+        }
+        if (statusEl) {
+          statusEl.textContent = st.text;
+          statusEl.classList.toggle("mp-battle-card__status--busy", st.busy);
+          statusEl.classList.toggle("mp-battle-card__status--wait", !st.busy);
+        }
+        if (joinBtn) {
+          if (joinable) {
+            joinBtn.disabled = false;
+            joinBtn.textContent = "Join";
+            joinBtn.addEventListener("click", () => {
+              playUiClick();
+              void joinDuelBattleFlow(String(b.id));
+            });
+          } else {
+            joinBtn.disabled = true;
+            joinBtn.textContent = youHost ? "Hosting" : st.busy ? "Full" : "—";
+          }
+        }
+        mpDuelList.appendChild(row);
+      }
+    } catch {
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent =
+          "Could not load battles — apply migration 20260406180000_lot_games_lobby_snapshot.sql in Supabase.";
+      }
+    } finally {
+      if (mpDuelListLoading) {
+        mpDuelListLoading.classList.add("hidden");
+      }
+    }
+  }
+
+  function generateDuelRoomCode() {
+    const a = Math.random().toString(36).slice(2, 8);
+    return `DUEL-${(a + Math.random().toString(36).slice(2, 4)).toUpperCase().replace(/[^A-Z0-9]/g, "X").slice(0, 10)}`;
+  }
+
+  async function createDuelBattleFlow() {
+    if (!multiplayerMatchesUnlocked()) {
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Multiplayer is locked — complete Opay payment and submit your receipt.";
+      }
+      playUiClick();
+      return;
+    }
+    duelSelectedBattlefield = readDuelBattlefieldFromUI();
+    syncLobbyRelayField();
+    const wsRoom = generateDuelRoomCode();
+    try {
+      let row = null;
+      if (cloudSupabaseConfigured()) {
+        const relay = getMultiplayerRelayUrl();
+        const res = await supabaseRpc("lot_games_create_battle", {
+          _relay_url: relay,
+          _host_install_id: installClientId,
+          _host_display_name: (profile.name || "Pilot").slice(0, 48),
+          _ws_room: wsRoom,
+          _battlefield_idx: readDuelBattlefieldFromUI(),
+        });
+        if (res.ok) {
+          const raw = await res.json();
+          row = unwrapRpcPayload(raw, "lot_games_create_battle");
+        }
+      }
+      duelIsHost = true;
+      if (row && row.ws_room && row.id && row.host_secret) {
+        duelBattleMeta = { id: String(row.id), secret: String(row.host_secret) };
+        if (mpRoomLobby) {
+          mpRoomLobby.value = String(row.ws_room);
+        }
+        startDuelBattleHeartbeat();
+      } else {
+        duelBattleMeta = null;
+        stopDuelBattleHeartbeat();
+        if (mpRoomLobby) {
+          mpRoomLobby.value = wsRoom;
+        }
+      }
+      duelPendingStart = true;
+      duelMode = false;
+      syncMpBriefingFromLobby();
+      if (mpDuelWaiting) {
+        mpDuelWaiting.textContent = row
+          ? "Battle posted — waiting for the first pilot to join from the list…"
+          : `Room code: ${wsRoom} — send this to your opponent. They use the same relay URL + this room under Briefing → Connect.`;
+        mpDuelWaiting.classList.remove("hidden");
+      }
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Connecting…";
+      }
+      connectMp({ preserveDuel: true });
+      void refreshDuelBattlesList();
+    } catch {
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Could not create battle.";
+      }
+    }
+  }
+
+  async function joinDuelBattleFlow(battleId) {
+    if (!multiplayerMatchesUnlocked()) {
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Multiplayer is locked — complete Opay payment and submit your receipt.";
+      }
+      return;
+    }
+    if (!cloudSupabaseConfigured()) {
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Join from the list needs cloud matchmaking — use Briefing with the host’s room code instead.";
+      }
+      return;
+    }
+    try {
+      const res = await supabaseRpc("lot_games_join_battle", {
+        _battle_id: battleId,
+        _guest_install_id: installClientId,
+        _guest_display_name: (profile.name || "Pilot").slice(0, 48),
+      });
+      if (!res.ok) {
+        throw new Error("join rpc");
+      }
+      const raw = await res.json();
+      const row = unwrapRpcPayload(raw, "lot_games_join_battle");
+      if (!row || !row.ws_room) {
+        if (mpDuelStatus) {
+          mpDuelStatus.textContent = "Battle full or expired.";
+        }
+        void refreshDuelBattlesList();
+        return;
+      }
+      duelIsHost = false;
+      duelBattleMeta = null;
+      duelPendingStart = true;
+      duelMode = false;
+      stopDuelBattleHeartbeat();
+      if (mpUrlLobby) {
+        let r = String(row.relay_url || "").trim();
+        if (!/^wss?:\/\//i.test(r)) {
+          r = getMultiplayerRelayUrl();
+        }
+        mpUrlLobby.value = r;
+      }
+      if (mpRoomLobby) {
+        mpRoomLobby.value = String(row.ws_room);
+      }
+      syncMpBriefingFromLobby();
+      if (mpDuelWaiting) {
+        mpDuelWaiting.textContent = "You're in — connecting to host…";
+        mpDuelWaiting.classList.remove("hidden");
+      }
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Matched.";
+      }
+      connectMp({ preserveDuel: true });
+      void refreshDuelBattlesList();
+    } catch {
+      if (mpDuelStatus) {
+        mpDuelStatus.textContent = "Could not join battle.";
+      }
+    }
+  }
+
+  async function recordDuelToSupabase(won, durationSec, opponentName, opponentInstall) {
+    if (!cloudSupabaseConfigured() || installClientId === "browser") {
+      return;
+    }
+    const wId = won ? installClientId : opponentInstall || "unknown";
+    const lId = won ? opponentInstall || "unknown" : installClientId;
+    const wName = won ? profile.name || "Pilot" : opponentName || "Opponent";
+    const lName = won ? opponentName || "Opponent" : profile.name || "Pilot";
+    try {
+      await supabaseRpc("lot_games_record_duel", {
+        _winner_install_id: wId,
+        _loser_install_id: lId,
+        _winner_name: wName,
+        _loser_name: lName,
+        _duration_sec: durationSec,
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function markBattleDoneSupabase(winnerInstallId) {
+    if (!duelIsHost || !duelBattleMeta || !cloudSupabaseConfigured()) {
+      return;
+    }
+    try {
+      await supabaseRpc("lot_games_battle_mark_done", {
+        _battle_id: duelBattleMeta.id,
+        _secret: duelBattleMeta.secret,
+        _winner_install_id: winnerInstallId || "",
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function renderDuelHistoryPanel() {
+    if (!mpDuelHistory) {
+      return;
+    }
+    mpDuelHistory.innerHTML = "";
+    if (cloudSupabaseConfigured() && installClientId !== "browser") {
+      try {
+        const res = await supabaseRpc("lot_games_my_duel_history", {
+          _install_id: installClientId,
+          _limit: 15,
+        });
+        if (res.ok) {
+          const raw = await res.json();
+          const list = unwrapRpcPayload(raw, "lot_games_my_duel_history");
+          if (Array.isArray(list) && list.length) {
+            for (let i = 0; i < list.length; i++) {
+              const h = list[i];
+              const li = document.createElement("li");
+              const won = !!h.won;
+              li.textContent = `${won ? "W" : "L"} vs ${String(h.opponent_name || "?")} · ${Number(h.duration_sec || 0).toFixed(1)}s`;
+              mpDuelHistory.appendChild(li);
+            }
+            return;
+          }
+        }
+      } catch {
+        /* local only */
+      }
+    }
+    const li = document.createElement("li");
+    li.textContent = "Play a duel to see history here.";
+    mpDuelHistory.appendChild(li);
   }
 
   function setMpStatus(text, ok) {
@@ -1273,7 +2001,19 @@
     }
   }
 
-  function disconnectMp() {
+  function disconnectMp(opts) {
+    const preserveDuel = !!(opts && opts.preserveDuel);
+    if (!preserveDuel) {
+      stopDuelBattleHeartbeat();
+      duelPendingStart = false;
+      duelBattleMeta = null;
+      duelIsHost = false;
+      duelMode = false;
+      duelEndLock = false;
+      if (mpDuelWaiting) {
+        mpDuelWaiting.classList.add("hidden");
+      }
+    }
     if (mpSocket) {
       try {
         mpSocket.close();
@@ -1290,14 +2030,15 @@
     setMpStatus("Offline", false);
   }
 
-  function connectMp() {
+  function connectMp(opts) {
+    const preserveDuel = !!(opts && opts.preserveDuel);
     const { urlEl, roomEl } = mpFormActive();
     if (!urlEl || !roomEl) {
       return;
     }
-    disconnectMp();
+    disconnectMp({ preserveDuel });
     const url = urlEl.value.trim() || "ws://127.0.0.1:8765";
-    const room = (roomEl.value.trim() || "DEVROOM").toUpperCase().slice(0, 12);
+    const room = (roomEl.value.trim() || "DEVROOM").toUpperCase().slice(0, 24);
     if (mpUrlInput && mpRoomInput) {
       mpUrlInput.value = url;
       mpRoomInput.value = room;
@@ -1321,6 +2062,7 @@
             id: mpClientId,
             name: profile.name || "Agent",
             skin: profile.characterId,
+            install_id: installClientId,
           })
         );
         setMpStatus(`Connected · room ${room}`, true);
@@ -1333,6 +2075,53 @@
         } catch {
           return;
         }
+        if (m.t === "join_rejected") {
+          setMpStatus(`Could not join: ${String(m.reason || "rejected")}`, false);
+          duelPendingStart = false;
+          if (mpDuelWaiting) {
+            mpDuelWaiting.classList.add("hidden");
+          }
+          stopDuelBattleHeartbeat();
+          duelBattleMeta = null;
+          duelIsHost = false;
+          return;
+        }
+        if (m.t === "duel_damage" && m.target === mpClientId) {
+          const dmg = Math.max(1, Math.floor(Number(m.dmg) || 1));
+          playerHp = Math.max(0, playerHp - dmg);
+          hurtInvulT = 0.35;
+          screenShake = 0.15;
+          spawnTechSparks(px, py);
+          updateHud();
+          if (mpSocket && mpSocket.readyState === 1) {
+            mpSocket.send(JSON.stringify({ t: "duel_hp", id: mpClientId, hp: playerHp }));
+          }
+          if (playerHp <= 0 && m.shooter && m.shooter !== mpClientId) {
+            mpSocket?.send(JSON.stringify({ t: "duel_elim", winner: m.shooter, loser: mpClientId }));
+            endDuel(false);
+          }
+          return;
+        }
+        if (m.t === "duel_hp" && m.id !== mpClientId) {
+          duelOpponentHpDisplay = clamp(Number(m.hp) || 0, 0, DUEL_MAX_HP);
+          updateHud();
+          return;
+        }
+        if (m.t === "duel_elim") {
+          const w = String(m.winner || "");
+          const l = String(m.loser || "");
+          if (w && l && (w === mpClientId || l === mpClientId)) {
+            endDuel(w === mpClientId);
+          }
+          return;
+        }
+        if (m.t === "duel_start") {
+          const bf = clamp(Math.floor(Number(m.bf) || 0), 0, 2);
+          if (duelPendingStart && !duelMode) {
+            void startDuelMissionFromNetwork(bf);
+          }
+          return;
+        }
         if (m.t === "peer_join" && m.id !== mpClientId) {
           remotePeers.set(m.id, {
             x: VIEW_W / 2,
@@ -1340,6 +2129,7 @@
             a: 0,
             skin: String(m.skin || "ember"),
             name: String(m.name || "Agent"),
+            installId: String(m.install_id || ""),
             seen: performance.now(),
           });
           postToExtension({
@@ -1347,9 +2137,28 @@
             name: String(m.name || "Agent"),
             room: mpCurrentRoom || room,
           });
+          if (duelPendingStart && duelIsHost && String(room).toUpperCase().startsWith("DUEL-")) {
+            duelPendingStart = false;
+            const bf = clamp(Math.floor(duelSelectedBattlefield) || 0, 0, 2);
+            if (mpSocket && mpSocket.readyState === 1) {
+              mpSocket.send(JSON.stringify({ t: "duel_start", bf }));
+            }
+            void startDuelMissionFromNetwork(bf);
+          }
         }
         if (m.t === "peer_leave") {
-          remotePeers.delete(m.id);
+          const leftId = String(m.id || "");
+          let forfeitOpp = null;
+          if (duelMode && playing && leftId && leftId !== mpClientId) {
+            const peer = remotePeers.get(leftId);
+            if (peer) {
+              forfeitOpp = { name: peer.name, installId: peer.installId };
+            }
+          }
+          remotePeers.delete(leftId);
+          if (forfeitOpp) {
+            endDuel(true, forfeitOpp);
+          }
         }
         if (m.t === "state" && m.id !== mpClientId) {
           const peer = remotePeers.get(m.id) || {
@@ -1358,12 +2167,16 @@
             a: m.a,
             skin: "ember",
             name: "Agent",
+            installId: "",
             seen: performance.now(),
           };
           peer.x = Number(m.x);
           peer.y = Number(m.y);
           peer.a = Number(m.a);
           peer.seen = performance.now();
+          if (m.install_id != null) {
+            peer.installId = String(m.install_id);
+          }
           remotePeers.set(m.id, peer);
         }
         if (m.t === "shoot" && m.id !== mpClientId) {
@@ -1380,6 +2193,9 @@
       };
       sock.onclose = () => {
         if (mpSocket === sock) {
+          if (duelMode && playing) {
+            endDuel(false);
+          }
           mpSocket = null;
           mpCurrentRoom = "";
           setMpConnectDisabled(false);
@@ -1403,6 +2219,7 @@
         x: px,
         y: py,
         a: faceAngle,
+        install_id: installClientId,
       })
     );
   }
@@ -2015,6 +2832,48 @@
     return { interior, pickupPlaces, guardTemplates };
   }
 
+  function readDuelBattlefieldFromUI() {
+    const el = document.querySelector('input[name="mp-duel-bf"]:checked');
+    const v = el ? parseInt(el.value, 10) : 0;
+    return clamp(Number.isFinite(v) ? v : 0, 0, 2);
+  }
+
+  function getDuelObstacleLayout(viewW, viewH, bfIdx) {
+    const m = 12;
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.5;
+    const border = [
+      { x: 0, y: 0, w: viewW, h: m, kind: "brick" },
+      { x: 0, y: viewH - m, w: viewW, h: m, kind: "brick" },
+      { x: 0, y: 0, w: m, h: viewH, kind: "brick" },
+      { x: viewW - m, y: 0, w: m, h: viewH, kind: "brick" },
+    ];
+    const idx = clamp(Math.floor(bfIdx) || 0, 0, 2);
+    if (idx === 0) {
+      return [
+        ...border,
+        { x: cx - 16, y: cy - 72, w: 32, h: 144, kind: "brick" },
+        { x: cx - 120, y: cy - 22, w: 44, h: 44, kind: "brick" },
+        { x: cx + 76, y: cy - 22, w: 44, h: 44, kind: "brick" },
+      ];
+    }
+    if (idx === 1) {
+      return [
+        ...border,
+        { x: cx - 90, y: cy - 18, w: 180, h: 36, kind: "brick" },
+        { x: cx - 40, y: cy - 100, w: 80, h: 28, kind: "brick" },
+        { x: cx - 40, y: cy + 72, w: 80, h: 28, kind: "brick" },
+      ];
+    }
+    return [
+      ...border,
+      { x: m + 8, y: cy - 50, w: 36, h: 100, kind: "brick" },
+      { x: viewW - m - 44, y: cy - 50, w: 36, h: 100, kind: "brick" },
+      { x: cx - 24, y: m + 40, w: 48, h: 40, kind: "brick" },
+      { x: cx - 24, y: viewH - m - 80, w: 48, h: 40, kind: "brick" },
+    ];
+  }
+
   function buildLevel() {
     const dm = getDifficultyMods();
     const vExtra = (dm.visionGapDeg * Math.PI) / 180;
@@ -2027,6 +2886,39 @@
     screenShake = 0;
     bossWarnFlash = 0;
     missionStartedAt = performance.now();
+
+    if (duelMode) {
+      const cy = VIEW_H * 0.5;
+      playerMaxHp = DUEL_MAX_HP;
+      playerHp = playerMaxHp;
+      obstacles = getDuelObstacleLayout(VIEW_W, VIEW_H, duelActiveBattlefield);
+      pickups = [];
+      lootTotal = 0;
+      lootGot = 0;
+      guards = [];
+      bullets = [];
+      bosses = [];
+      shotsFired = 0;
+      nextBossAtShot = 999999;
+      fireCooldown = 0;
+      gunUpgraded = false;
+      muzzleFlash = 0;
+      firedThisRun = 0;
+      guardsKilled = 0;
+      if (duelIsHost) {
+        px = 96;
+        py = cy;
+        faceAngle = 0;
+      } else {
+        px = VIEW_W - 96;
+        py = cy;
+        faceAngle = Math.PI;
+      }
+      vx = 0;
+      vy = 0;
+      playerWalkPhase = 0;
+      return;
+    }
 
     const m = 12;
     const bf = clamp(Number(settings.battlefield) || 0, 0, 2);
@@ -2135,9 +3027,13 @@
       hudCooldownRing.style.setProperty("--cd", String(clamp(p, 0, 1)));
     }
     if (hudTagsRow) {
-      hudTagsRow.innerHTML = "";
+      if (duelMode) {
+        hudTagsRow.innerHTML = `<span class="hud-duel-opp">Opponent · ${Math.max(0, Math.round(duelOpponentHpDisplay))} HP</span>`;
+      } else {
+        hudTagsRow.innerHTML = "";
+      }
     }
-    if (tagDeckGrid && pickups.length) {
+    if (tagDeckGrid && pickups.length && !duelMode) {
       tagDeckGrid.innerHTML = "";
       for (let i = 0; i < pickups.length; i++) {
         const p = pickups[i];
@@ -2316,13 +3212,47 @@
     } catch {
       /* ignore */
     }
+    if (cloudSupabaseConfigured() && installClientId !== "browser" && profile.name) {
+      void supabaseRpc("lot_games_record_run", {
+        _install_id: installClientId,
+        _display_name: profile.name,
+        _won: !!entry.won,
+        _tags: Math.max(0, Math.floor(Number(entry.tags) || 0)),
+        _total: Math.max(0, Math.floor(Number(entry.total) || 8)),
+        _heat: Math.max(0, Math.floor(Number(entry.heat) || 0)),
+        _time_seconds: Math.max(0, Number(entry.time) || 0),
+      }).catch(() => {});
+    }
   }
 
-  function renderLeaderboardModal() {
+  async function renderLeaderboardModal() {
     if (!leaderboardList) {
       return;
     }
     leaderboardList.innerHTML = "";
+    if (cloudSupabaseConfigured() && installClientId !== "browser") {
+      try {
+        const res = await supabaseRpc("lot_games_leaderboard_runs", { _limit: 50 });
+        if (res.ok) {
+          const raw = await res.json();
+          const list = unwrapRpcPayload(raw, "lot_games_leaderboard_runs");
+          if (Array.isArray(list) && list.length > 0) {
+            for (let i = 0; i < list.length; i++) {
+              const r = list[i];
+              const li = document.createElement("li");
+              const tag = r.won ? "✓" : "·";
+              const name = r.display_name || "Pilot";
+              const t = Number(r.time_seconds) || 0;
+              li.textContent = `${tag} ${name} — tags ${r.tags}/${r.total || 8} · heat ${r.heat} · ${t.toFixed(1)}s`;
+              leaderboardList.appendChild(li);
+            }
+            return;
+          }
+        }
+      } catch {
+        /* fall through to local */
+      }
+    }
     try {
       const raw = localStorage.getItem(LEADER_KEY);
       const list = raw ? JSON.parse(raw) : [];
@@ -2494,6 +3424,8 @@
   function resetGame() {
     playing = false;
     paused = false;
+    duelMode = false;
+    duelPendingStart = false;
     buildLevel();
     updateHud();
     lastTs = performance.now();
@@ -2623,8 +3555,121 @@
     openDeploySplashModal();
   }
 
+  function getDuelOpponentEntry() {
+    for (const [pid, peer] of remotePeers) {
+      if (pid !== mpClientId) {
+        return { pid, peer };
+      }
+    }
+    return null;
+  }
+
+  function startDuelMissionFromNetwork(battlefieldIdx) {
+    if (playing || !profile.name) {
+      return;
+    }
+    duelEndLock = false;
+    duelActiveBattlefield = clamp(Math.floor(Number(battlefieldIdx)) || 0, 0, 2);
+    duelMode = true;
+    duelPendingStart = false;
+    duelOpponentHpDisplay = DUEL_MAX_HP;
+    mpLobbyModal?.classList.add("hidden");
+    if (mpDuelWaiting) {
+      mpDuelWaiting.classList.add("hidden");
+    }
+    if (mpDuelStatus) {
+      mpDuelStatus.textContent = "Duel live.";
+    }
+    buildLevel();
+    playing = true;
+    paused = false;
+    startModal?.classList.add("hidden");
+    mainMenu?.classList.add("hidden");
+    gameShell?.classList.remove("hidden");
+    tagDeckPanel?.classList.add("hidden");
+    setIngameHudChromeHidden(false);
+    pageRoot?.classList.add("page-backdrop--game");
+    app?.classList.add("app--playing");
+    lastTs = performance.now();
+    syncPilotChip();
+    refreshHudPortrait();
+    updateHud();
+    showMissionStamp();
+    canvas?.focus();
+    startAmbientLoop();
+    if (mpSocket && mpSocket.readyState === 1) {
+      mpSocket.send(JSON.stringify({ t: "duel_hp", id: mpClientId, hp: playerHp }));
+    }
+  }
+
+  function endDuel(won, forfeitOpponent) {
+    if (!duelMode || duelEndLock) {
+      return;
+    }
+    duelEndLock = true;
+    playing = false;
+    paused = false;
+    pauseModal?.classList.add("hidden");
+    const duration = (performance.now() - missionStartedAt) / 1000;
+    let oppName = "Opponent";
+    let oppInst = "";
+    if (forfeitOpponent && typeof forfeitOpponent === "object") {
+      oppName = String(forfeitOpponent.name || "Opponent");
+      oppInst = String(forfeitOpponent.installId || "");
+    } else {
+      const opp = getDuelOpponentEntry();
+      if (opp) {
+        oppName = opp.peer.name;
+        oppInst = String(opp.peer.installId || "");
+      }
+    }
+    if (duelIsHost) {
+      void recordDuelToSupabase(won, duration, oppName, oppInst);
+      void markBattleDoneSupabase(won ? installClientId : oppInst);
+    }
+    stopDuelBattleHeartbeat();
+    duelBattleMeta = null;
+    duelIsHost = false;
+    duelPendingStart = false;
+    duelMode = false;
+    duelOpponentHpDisplay = DUEL_MAX_HP;
+    duelActiveBattlefield = 0;
+    tagDeckPanel?.classList.remove("hidden");
+    disconnectMp();
+    saveProfile();
+    stopAmbientLoop();
+    if (won) {
+      playWinSound();
+      overlayTitle.textContent = "Duel won";
+      overlayReason.textContent = "Opponent eliminated.";
+      finalLine?.classList.add("hidden");
+      if (finalScoreEl) {
+        finalScoreEl.textContent = "1v1";
+      }
+      runConfetti();
+    } else {
+      playFailSound();
+      overlayTitle.textContent = "Duel lost";
+      overlayReason.textContent = "You were eliminated.";
+      finalLine?.classList.remove("hidden");
+      if (finalScoreEl) {
+        finalScoreEl.textContent = "1v1";
+      }
+    }
+    overlay?.classList.remove("hidden");
+    gameShell?.classList.remove("hidden");
+    setIngameHudChromeHidden(true);
+    pageRoot?.classList.remove("page-backdrop--game");
+    app?.classList.remove("app--playing");
+    void renderDuelHistoryPanel();
+    btnRestart?.focus();
+  }
+
   function endMission(won, reasonText) {
     if (!playing) {
+      return;
+    }
+    if (duelMode) {
       return;
     }
     playing = false;
@@ -2812,9 +3857,11 @@
     }
     broadcastMpShoot(px + ox, py + oy, faceAngle);
 
-    while (shotsFired >= nextBossAtShot && bosses.length < 5) {
-      spawnBoss();
-      nextBossAtShot += 9 + bosses.length * 3;
+    if (!duelMode) {
+      while (shotsFired >= nextBossAtShot && bosses.length < 5) {
+        spawnBoss();
+        nextBossAtShot += 9 + bosses.length * 3;
+      }
     }
     updateHud();
   }
@@ -2953,6 +4000,30 @@
       if (wallHit) {
         bullets.splice(b, 1);
         continue;
+      }
+
+      if (B.fromPlayer && duelMode) {
+        const opp = getDuelOpponentEntry();
+        if (opp && opp.peer) {
+          const peer = opp.peer;
+          if (
+            distSq(B.x, B.y, peer.x, peer.y) <=
+            (BULLET_R + PLAYER_R) * (BULLET_R + PLAYER_R)
+          ) {
+            bullets.splice(b, 1);
+            if (mpSocket && mpSocket.readyState === 1) {
+              mpSocket.send(
+                JSON.stringify({
+                  t: "duel_damage",
+                  target: opp.pid,
+                  dmg: B.dmg || 1,
+                  shooter: mpClientId,
+                })
+              );
+            }
+            continue;
+          }
+        }
       }
 
       if (!B.fromPlayer) {
@@ -3232,6 +4303,9 @@
   }
 
   function updatePickups() {
+    if (duelMode) {
+      return;
+    }
     for (let i = 0; i < pickups.length; i++) {
       const p = pickups[i];
       if (p.collected) {
@@ -3657,8 +4731,9 @@
       return;
     }
     const now = performance.now();
+    const staleMs = duelMode ? 8000 : 3500;
     for (const [, peer] of remotePeers) {
-      if (now - peer.seen > 3500) {
+      if (now - peer.seen > staleMs) {
         continue;
       }
       const skin =
@@ -4029,7 +5104,7 @@
   }
   if (btnLeaderboard) {
     btnLeaderboard.addEventListener("click", () => {
-      renderLeaderboardModal();
+      void renderLeaderboardModal();
       leaderboardModal?.classList.remove("hidden");
     });
   }
@@ -4094,6 +5169,12 @@
       syncMpBriefingFromLobby();
       mpLobbyModal?.classList.add("hidden");
       playUiClick();
+    });
+  }
+  if (btnMpPaywallSubmit) {
+    btnMpPaywallSubmit.addEventListener("click", () => {
+      playUiClick();
+      void submitMultiplayerUnlockProof();
     });
   }
   if (btnMpLobbyRefreshCloud) {
@@ -4187,8 +5268,16 @@
   });
   window.addEventListener("message", (event) => {
     const d = event.data;
-    if (d && typeof d === "object" && d.type === "lotgames-work-complete") {
+    if (!d || typeof d !== "object") {
+      return;
+    }
+    if (d.type === "lotgames-work-complete") {
       showIdeWorkCompleteModal();
+    }
+    if (d.type === "lotgames-lobby-refresh") {
+      if (multiplayerMatchesUnlocked()) {
+        void refreshDuelBattlesList();
+      }
     }
   });
   if (settingDifficulty) {
@@ -4235,7 +5324,6 @@
         }
         return;
       }
-      const isFirstTimeProfile = !profile.createdAt;
       profile.name = n;
       if (!profile.createdAt) {
         profile.createdAt = new Date().toISOString();
@@ -4243,9 +5331,6 @@
       saveProfile();
       syncPilotChip();
       refreshBriefingStats();
-      if (isFirstTimeProfile) {
-        void registerPilotToSupabaseFirstTime(n);
-      }
       profileModal.classList.add("hidden");
       showMainMenu();
     });
@@ -4256,6 +5341,12 @@
   }
   if (btnMpConnectLobby) {
     btnMpConnectLobby.addEventListener("click", () => connectMp());
+  }
+  if (btnMpDuelCreate) {
+    btnMpDuelCreate.addEventListener("click", () => {
+      playUiClick();
+      void createDuelBattleFlow();
+    });
   }
   if (btnMpDisconnect) {
     btnMpDisconnect.addEventListener("click", () => disconnectMp());
@@ -4280,21 +5371,26 @@
     });
   }
 
-  function finishBoot() {
+  async function finishBoot() {
     loadingScreen?.classList.add("hidden");
     preloadAllOperativePortraits();
     loadProfile();
     loadSettings();
     loadAchievements();
+    void refreshMultiplayerEntitlement();
+    if (cloudSupabaseConfigured() && installClientId !== "browser") {
+      await pullPilotFromSupabase();
+    }
     buildCharGrid();
     syncPilotChip();
+    refreshBriefingStats();
     resetGame();
     requestAnimationFrame(tick);
   }
 
   function boot() {
     if (!loadingScreen) {
-      finishBoot();
+      void finishBoot();
       return;
     }
     const t0 = performance.now();
@@ -4307,7 +5403,7 @@
         requestAnimationFrame(step);
         return;
       }
-      finishBoot();
+      void finishBoot();
     }
     requestAnimationFrame(step);
   }
