@@ -18,6 +18,10 @@ const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
 };
 
 function openBrowser(url) {
@@ -91,7 +95,7 @@ server.listen(0, "127.0.0.1", () => {
   const port = typeof addr === "object" && addr ? addr.port : 0;
   const url = `http://127.0.0.1:${port}/play.html`;
   console.log("");
-  console.log("  LOT-game — open in your browser:");
+  console.log("  lot-games — open in your browser:");
   console.log(`  ${url}`);
   console.log("");
   console.log("  Press Ctrl+C to stop the server.");

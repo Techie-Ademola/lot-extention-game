@@ -1,8 +1,8 @@
 {
-  "name": "lot-game",
-  "displayName": "LOT-game",
-  "description": "Nokia-style snake in the editor: eat JS, React, Vue, and more while you wait.",
-  "version": "0.1.4",
+  "name": "lot-games",
+  "displayName": "lot-games",
+  "description": "Stealth Hunter in the editor: collect JS/Vue/Py tags, Space to shoot, Python upgrades your gun, heat spawns chasing bosses.",
+  "version": "0.1.3",
   "publisher": "LOT-game",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -24,7 +24,7 @@
     "break",
     "retro",
     "nokia",
-    "LOT-game"
+    "lot-games"
   ],
   "engines": {
     "vscode": "^1.85.0"
@@ -37,6 +37,7 @@
     "onCommand:bugRunner.start",
     "onCommand:bugRunner.showLaunchpad",
     "onCommand:bugRunner.showLog",
+    "onCommand:bugRunner.notifyWorkComplete",
     "onView:bugRunner.launchpad"
   ],
   "main": "./out/extension.js",
@@ -44,16 +45,20 @@
     "commands": [
       {
         "command": "bugRunner.start",
-        "title": "Start LOT-game",
+        "title": "Start lot-games",
         "icon": "$(play)"
       },
       {
         "command": "bugRunner.showLaunchpad",
-        "title": "LOT-game: Show Play Panel"
+        "title": "lot-games: Show Play Panel"
       },
       {
         "command": "bugRunner.showLog",
-        "title": "LOT-game: Show Output Log"
+        "title": "lot-games: Show Output Log"
+      },
+      {
+        "command": "bugRunner.notifyWorkComplete",
+        "title": "lot-games: Notify coding complete (in-game modal)"
       }
     ],
     "menus": {
@@ -69,7 +74,7 @@
       "activitybar": [
         {
           "id": "bugRunner",
-          "title": "LOT-game",
+          "title": "lot-games",
           "icon": "media/icon.png"
         }
       ]
@@ -80,21 +85,41 @@
           "type": "webview",
           "id": "bugRunner.launchpad",
           "name": "Play",
-          "contextualTitle": "LOT-game"
+          "contextualTitle": "lot-games"
         }
       ]
+    },
+    "configuration": {
+      "title": "lot-games",
+      "properties": {
+        "lotgames.supabaseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Supabase project URL (https://xxxx.supabase.co). Enables public lobby list and IDE notifications when someone creates a lobby."
+        },
+        "lotgames.supabaseAnonKey": {
+          "type": "string",
+          "default": "",
+          "description": "Supabase anon (public) API key. Use with lotgames.supabaseUrl."
+        }
+      }
     }
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1"
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "play": "node scripts/play-server.mjs",
-    "package": "vsce package --no-dependencies",
-    "vsix": "npm run compile && vsce package --no-dependencies",
-    "publish": "vsce publish --no-dependencies"
+    "mp-relay": "node scripts/mp-relay.mjs",
+    "package": "vsce package",
+    "vsix": "npm run compile && vsce package",
+    "publish": "vsce publish"
   },
   "devDependencies": {
+    "ws": "^8.18.0",
     "@types/node": "^20.10.0",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^3.2.0",

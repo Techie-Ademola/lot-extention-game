@@ -3,27 +3,307 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: wss: ws: http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; script-src 'self'; style-src 'self' 'unsafe-inline';" />
   <link rel="stylesheet" href="./style.css" />
-  <title>LOT-game</title>
+  <title>lot-games</title>
 </head>
 <body>
-  <div id="app">
-    <header class="hud">
-      <span id="score-label">Score</span>
-      <span id="score">0</span>
-    </header>
-    <canvas id="game" width="720" height="280" tabindex="0" aria-label="LOT-game snake canvas"></canvas>
-    <p class="hint">Arrows or WASD · Eat JS, React, Vue… · Don’t hit walls or yourself</p>
-    <div id="overlay" class="overlay hidden" role="dialog" aria-labelledby="overlay-title">
-      <div class="card">
-        <h2 id="overlay-title">Game Over</h2>
-        <p id="overlay-reason" class="reason"></p>
-        <p class="final">Final score: <strong id="final-score">0</strong></p>
-        <button id="btn-restart" type="button">Play again</button>
+  <div class="page-backdrop page-backdrop--game" id="page-root">
+    <div id="app" class="modal-shell app-root">
+      <div id="loading-screen" class="loading-screen">
+        <div class="loading-inner">
+          <p class="loading-logo">LOT-games</p>
+          <p class="loading-sub">Stealth Hunter</p>
+          <div class="loading-bar"><span id="loading-bar-fill"></span></div>
+          <p class="loading-hint">Loading systems…</p>
+        </div>
+      </div>
+
+      <div id="main-menu" class="main-menu hidden" aria-hidden="true">
+        <div class="main-menu-bg" aria-hidden="true"></div>
+        <div class="main-menu-content">
+          <h1 class="main-logo">LOT-games</h1>
+          <p class="main-tagline">Stealth Hunter</p>
+          <p class="main-blurb">A premium developer toy — quick missions between builds &amp; AI waits.</p>
+          <nav class="main-nav">
+            <button type="button" class="menu-btn menu-btn--primary" id="btn-menu-play">Play</button>
+            <button type="button" class="menu-btn" id="btn-menu-multiplayer">Multiplayer</button>
+            <button type="button" class="menu-btn" id="btn-menu-profile">Profile</button>
+            <button type="button" class="menu-btn" id="btn-menu-squad">Squad</button>
+            <button type="button" class="menu-btn" id="btn-menu-settings">Settings</button>
+            <button type="button" class="menu-btn" id="btn-menu-credits">Credits</button>
+          </nav>
+        </div>
+      </div>
+
+      <div id="mp-lobby-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mp-lobby-title">
+        <div class="modal-card modal-card--wide mp-lobby-card">
+          <h2 id="mp-lobby-title">Multiplayer</h2>
+          <p class="modal-sub modal-sub--tight">Ghost sync only — each pilot runs their own mission. Use the same <strong>relay</strong> and <strong>room</strong> as friends (<code>npm run mp-relay</code>).</p>
+
+          <div id="mp-lobby-cloud-panel" class="mp-lobby-cloud-panel hidden" aria-live="polite">
+            <p class="field-label">Public lobbies (Supabase)</p>
+            <p id="mp-lobby-cloud-hint" class="mp-lobby-cloud-hint modal-sub modal-sub--tight"></p>
+            <div class="mp-lobby-cloud-actions">
+              <button type="button" class="btn-secondary" id="btn-mp-lobby-refresh-cloud">Refresh list</button>
+              <button type="button" class="btn-secondary" id="btn-mp-create-cloud-lobby">Advertise my lobby</button>
+              <button type="button" class="btn-secondary" id="btn-mp-stop-cloud-lobby" disabled>Stop advertising</button>
+            </div>
+            <div id="mp-lobby-cloud-list" class="mp-lobby-cloud-list" role="list"></div>
+            <p id="mp-lobby-cloud-status" class="mp-status mp-lobby-cloud-status"></p>
+          </div>
+
+          <label class="field-label" for="mp-url-lobby">Relay URL</label>
+          <input id="mp-url-lobby" class="field-input" type="text" value="ws://127.0.0.1:8765" autocomplete="off" />
+          <label class="field-label" for="mp-room-lobby">Room code</label>
+          <input id="mp-room-lobby" class="field-input" type="text" maxlength="12" value="DEVROOM" autocomplete="off" />
+          <div class="mp-actions">
+            <button id="btn-mp-connect-lobby" type="button" class="btn-secondary">Connect</button>
+            <button id="btn-mp-disconnect-lobby" type="button" class="btn-secondary" disabled>Disconnect</button>
+          </div>
+          <p id="mp-status-lobby" class="mp-status">Offline</p>
+          <button type="button" class="btn-text" id="btn-mp-lobby-close">Close</button>
+        </div>
+      </div>
+
+      <div class="modal-shell-inner game-shell hidden" id="game-shell">
+        <div class="play-layout">
+          <aside class="tag-deck-panel" aria-label="Stack tags progress">
+            <span class="tag-deck-title">Stack tags</span>
+            <div id="tag-deck-grid" class="tag-deck-grid"></div>
+            <span class="tag-deck-count" id="tag-deck-count">0 / 8</span>
+          </aside>
+          <div class="play-main">
+            <div id="ingame-hud" class="ingame-hud ingame-hud--docked hidden" aria-hidden="true">
+              <div class="ingame-hud__strip ingame-hud__strip--top">
+                <div class="hud-glass hud-glass--tl">
+                  <canvas id="hud-portrait" width="48" height="48" aria-hidden="true"></canvas>
+                  <div class="hud-pilot-meta">
+                    <span class="hud-callsign" id="hud-callsign">—</span>
+                    <div class="hud-bar-wrap" title="Integrity">
+                      <div class="hud-bar-bg"></div>
+                      <div class="hud-bar-fill hud-bar-fill--hp" id="hud-hp-fill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="hud-glass hud-glass--tc hud-glass--tc-compact">
+                  <span class="hud-mission-label">Tags secured</span>
+                  <span class="hud-tags-count" id="hud-tags-count">0 / 8</span>
+                  <span class="hud-tags-hint" id="hud-tags-hint" aria-hidden="true">← tag deck</span>
+                </div>
+                <div class="hud-glass hud-glass--tr">
+                  <span class="hud-heat-label">Heat</span>
+                  <div class="hud-bar-wrap hud-bar-wrap--heat">
+                    <div class="hud-bar-bg"></div>
+                    <div class="hud-bar-fill hud-bar-fill--heat" id="hud-heat-fill"></div>
+                  </div>
+                  <span class="hud-heat-num" id="hud-heat-num">0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="canvas-stack" id="canvas-stack">
+              <div class="heat-vignette" id="heat-vignette" aria-hidden="true"></div>
+              <div class="canvas-frame">
+                <canvas id="game" width="800" height="420" tabindex="0" aria-label="Stealth Hunter canvas"></canvas>
+              </div>
+              <canvas id="minimap" class="minimap" width="120" height="64" aria-label="Mini-map"></canvas>
+            </div>
+
+            <div id="ingame-hud-foot" class="ingame-hud ingame-hud--docked ingame-hud--docked-foot hidden" aria-hidden="true">
+              <div class="ingame-hud__strip ingame-hud__strip--bottom">
+                <div class="hud-glass hud-glass--bc">
+                  <div class="hud-cooldown-ring" id="hud-cooldown-ring" aria-hidden="true"></div>
+                  <span class="hud-gun-label" id="hud-gun-label">Mk I</span>
+                </div>
+              </div>
+            </div>
+
+            <p class="hint hint--compact">WASD · <kbd>Space</kbd> fire · <kbd>Esc</kbd> pause · Guards shoot back · Collect tag waypoints</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="profile-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+        <div class="modal-card modal-card--hero dossier-card">
+          <div class="dossier-scanlines" aria-hidden="true"></div>
+          <p class="modal-kicker">CLASSIFIED // PILOT</p>
+          <h2 id="profile-title">Register call sign</h2>
+          <p class="modal-sub">Stored locally on this machine as your pilot profile.</p>
+          <label class="field-label" for="pilot-name-input">Call sign</label>
+          <input id="pilot-name-input" class="field-input" type="text" maxlength="20" placeholder="e.g. Ada" autocomplete="nickname" />
+          <button id="btn-save-profile" type="button" class="btn-primary">Save &amp; enter</button>
+        </div>
+      </div>
+
+      <div id="start-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="start-title">
+        <div class="modal-card modal-card--hero modal-card--wide dossier-card">
+          <div class="dossier-scanlines" aria-hidden="true"></div>
+          <p class="modal-kicker">MISSION BRIEFING</p>
+          <h2 id="start-title">Suit up</h2>
+          <p class="modal-sub">Collect <strong>8 stack tags</strong>. Hostiles <strong>return fire</strong>. <strong>Heat</strong> calls bosses. <strong>Py</strong> upgrades your weapon.</p>
+
+          <p class="field-label">Operative</p>
+          <div class="oper-carousel" id="oper-carousel" role="listbox" aria-label="Select operative">
+            <button type="button" class="oper-carousel__arrow oper-carousel__arrow--prev" id="btn-oper-prev" aria-label="Previous operative">
+              <span aria-hidden="true">‹</span>
+            </button>
+            <div class="oper-carousel__stage">
+              <div class="oper-carousel__vignette" id="oper-carousel-glow" aria-hidden="true"></div>
+              <canvas id="oper-showcase-canvas" width="300" height="220" class="oper-showcase-canvas"></canvas>
+            </div>
+            <button type="button" class="oper-carousel__arrow oper-carousel__arrow--next" id="btn-oper-next" aria-label="Next operative">
+              <span aria-hidden="true">›</span>
+            </button>
+          </div>
+          <div class="oper-carousel__meta">
+            <h3 class="oper-carousel__name" id="oper-showcase-name">—</h3>
+            <p class="oper-carousel__lore" id="oper-showcase-lore"></p>
+            <div class="oper-carousel__stats" id="oper-showcase-stats"></div>
+            <div class="oper-carousel__dots" id="oper-carousel-dots"></div>
+          </div>
+          <p id="profile-stats" class="profile-stats"></p>
+
+          <p class="field-label">Battlefield</p>
+          <div class="battlefield-picker" role="radiogroup" aria-label="Battlefield layout">
+            <label class="field-radio-row"><input type="radio" name="battlefield" value="0" checked /> Grid — classic lanes</label>
+            <label class="field-radio-row"><input type="radio" name="battlefield" value="1" /> Warehouse — wide aisles</label>
+            <label class="field-radio-row"><input type="radio" name="battlefield" value="2" /> Nexus — central core</label>
+          </div>
+
+          <details class="mp-details">
+            <summary>Online squad (optional)</summary>
+            <p class="modal-sub mp-hint">Run <code>npm run mp-relay</code> — same room code = ghost sync.</p>
+            <label class="field-label" for="mp-url">Relay URL</label>
+            <input id="mp-url" class="field-input" type="text" value="ws://127.0.0.1:8765" autocomplete="off" />
+            <label class="field-label" for="mp-room">Room code</label>
+            <input id="mp-room" class="field-input" type="text" maxlength="12" value="DEVROOM" autocomplete="off" />
+            <div class="mp-actions">
+              <button id="btn-mp-connect" type="button" class="btn-secondary">Connect</button>
+              <button id="btn-mp-disconnect" type="button" class="btn-secondary" disabled>Disconnect</button>
+            </div>
+            <p id="mp-status" class="mp-status">Offline</p>
+          </details>
+
+          <p id="mission-stamp" class="mission-stamp hidden" aria-live="polite">MISSION START</p>
+          <button id="btn-start-game" type="button" class="btn-primary">Deploy</button>
+          <button type="button" class="btn-text" id="btn-briefing-back">← Main menu</button>
+          <p class="modal-foot"><kbd>←</kbd> <kbd>→</kbd> operatives · <kbd>Enter</kbd> deploy</p>
+        </div>
+      </div>
+
+      <div id="deploy-splash-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="deploy-splash-name">
+        <div class="modal-card modal-card--deploy-splash dossier-card">
+          <div class="dossier-scanlines" aria-hidden="true"></div>
+          <p class="modal-kicker">DEPLOYING OPERATIVE</p>
+          <div class="deploy-splash-portrait-wrap" id="deploy-splash-portrait-wrap">
+            <img id="deploy-splash-img" class="deploy-splash-img" width="280" height="280" alt="" />
+          </div>
+          <h2 id="deploy-splash-name" class="deploy-splash-name">—</h2>
+          <p id="deploy-splash-role" class="deploy-splash-role"></p>
+          <button type="button" class="btn-primary" id="btn-deploy-splash-enter">Enter mission</button>
+          <button type="button" class="btn-text" id="btn-deploy-splash-back">← Back to briefing</button>
+          <p class="modal-foot"><kbd>Enter</kbd> start · <kbd>Esc</kbd> back</p>
+        </div>
+      </div>
+
+      <div id="ide-work-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ide-work-title">
+        <div class="modal-card">
+          <h2 id="ide-work-title">Coding session complete</h2>
+          <p class="modal-sub">Your IDE assistant finished its task. Resume the mission or return to the main menu.</p>
+          <p class="modal-sub ide-work-hint">In VS Code, use command <strong>lot-games: Notify coding complete</strong> to open this while you play.</p>
+          <div class="modal-actions-row modal-actions-row--split">
+            <button type="button" class="btn-primary" id="btn-ide-work-resume">Resume</button>
+            <button type="button" class="btn-secondary" id="btn-ide-work-quit">Quit to menu</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pause-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+        <div class="modal-card pause-card">
+          <h2>Paused</h2>
+          <button type="button" class="btn-primary" id="btn-pause-resume">Resume</button>
+          <button type="button" class="btn-secondary" id="btn-pause-restart">Restart mission</button>
+          <button type="button" class="btn-secondary" id="btn-pause-settings">Settings</button>
+          <button type="button" class="btn-text" id="btn-pause-menu">Main menu</button>
+        </div>
+      </div>
+
+      <div id="settings-modal" class="modal-overlay hidden" role="dialog">
+        <div class="modal-card">
+          <h2>Settings</h2>
+          <label class="field-label">Difficulty</label>
+          <select id="setting-difficulty" class="field-input">
+            <option value="rookie">Rookie — softer hostiles</option>
+            <option value="agent" selected>Agent — balanced</option>
+            <option value="phantom">Phantom — brutal</option>
+          </select>
+          <label class="field-label">SFX volume</label>
+          <input type="range" id="setting-sfx" min="0" max="100" value="70" class="field-range" />
+          <label class="field-checkbox"><input type="checkbox" id="setting-mute" /> Mute audio</label>
+          <label class="field-checkbox"><input type="checkbox" id="setting-music" checked /> Background music (synth pad + arp)</label>
+          <div class="modal-actions-row">
+            <button type="button" class="btn-primary" id="btn-settings-close">Done</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="profile-view-modal" class="modal-overlay hidden" role="dialog">
+        <div class="modal-card modal-card--wide">
+          <h2>Pilot dossier</h2>
+          <div id="profile-view-body" class="profile-view-body"></div>
+          <button type="button" class="btn-primary" id="btn-profile-view-close">Close</button>
+        </div>
+      </div>
+
+      <div id="squad-modal" class="modal-overlay hidden" role="dialog">
+        <div class="modal-card">
+          <h2>Squad link</h2>
+          <p class="modal-sub">Optional WebSocket relay for <strong>presence only</strong> — you each run your own simulation. Use the briefing panel to connect, or run <code>npm run mp-relay</code>.</p>
+          <button type="button" class="btn-primary" id="btn-squad-close">OK</button>
+        </div>
+      </div>
+
+      <div id="credits-modal" class="modal-overlay hidden" role="dialog">
+        <div class="modal-card">
+          <h2>Credits</h2>
+          <p class="modal-sub">LOT-games · Stealth Hunter — a desk-break stealth shooter for developers.</p>
+          <p class="modal-sub">Procedural “cartoon” operatives in Canvas 2D. Drop real sprite sheets into <code>webview/assets/sprites/</code> when ready (see <code>ASSETS.md</code>).</p>
+          <button type="button" class="btn-primary" id="btn-credits-close">Close</button>
+        </div>
+      </div>
+
+      <div id="leaderboard-modal" class="modal-overlay hidden" role="dialog">
+        <div class="modal-card modal-card--wide">
+          <h2>Local leaderboard</h2>
+          <p class="modal-sub">Top runs on this device (tags / heat / time).</p>
+          <ol id="leaderboard-list" class="leaderboard-list"></ol>
+          <button type="button" class="btn-primary" id="btn-leaderboard-close">Close</button>
+        </div>
+      </div>
+
+      <div id="achievement-toast" class="achievement-toast hidden" role="status"></div>
+
+      <div id="overlay" class="modal-overlay hidden" role="dialog" aria-labelledby="overlay-title" aria-modal="true">
+        <div class="modal-card end-card">
+          <h2 id="overlay-title">Game Over</h2>
+          <p id="overlay-reason" class="reason"></p>
+          <p class="final" id="final-line">Tags: <strong id="final-score">0/8</strong></p>
+          <canvas id="confetti-canvas" class="confetti-canvas" width="360" height="200"></canvas>
+          <div class="end-actions">
+            <button id="btn-restart" type="button" class="btn-primary">Briefing</button>
+            <button id="btn-end-menu" type="button" class="btn-secondary">Main menu</button>
+            <button id="btn-leaderboard" type="button" class="btn-text">Leaderboard</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
+  <script>
+    window.__operativeImagesRoot = "";
+    window.__LOTGAMES_SUPABASE__ = { url: "", anonKey: "" };
+    window.__LOTGAMES_INSTALL_ID__ = "browser";
+  </script>
   <script src="./game.js"></script>
 </body>
 </html>
